@@ -20,7 +20,7 @@ if ls $APP/extensions | grep -i copilot; then fail 'Copilot is bundled'; fi
 
 # Ubuntu 24.04 runners block Electron's user-namespace sandbox outside a real session.
 xvfb-run -a -s '-screen 0 1440x900x24' bash -c '
-  asadcode --no-sandbox --disable-gpu --user-data-dir "$PWD/smoke/data" --extensions-dir "$PWD/smoke/ext" --wait . &
+  asadcode --no-sandbox --disable-gpu --user-data-dir "$PWD/smoke/data" --extensions-dir "$PWD/smoke/ext" --wait --new-window &
   for i in $(seq 1 90); do
     sleep 1
     compgen -G "smoke/ext/anthropic.claude-code-*" >/dev/null && break
@@ -30,7 +30,6 @@ xvfb-run -a -s '-screen 0 1440x900x24' bash -c '
 ' || true
 pkill -f /usr/share/asadcode/asadcode || true
 
-mv smoke/data/logs smoke/logs || true
 compgen -G 'smoke/ext/anthropic.claude-code-*' || fail 'Claude Code was not installed on first launch'
 rm -rf smoke/data smoke/ext
 echo 'Smoke test passed'

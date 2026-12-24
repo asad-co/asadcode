@@ -14,9 +14,14 @@ function activate(context) {
 		vscode.commands.registerCommand('asadcode.openClaude', () => setUp(context))
 	);
 
-	if (!context.globalState.get(SETUP_DONE)) {
+	if (context.globalState.get(SETUP_DONE)) {
+		return;
+	}
+	if (vscode.workspace.isTrusted) {
 		return setUp(context);
 	}
+	// Claude Code can't run in Restricted Mode, and installing it there raises a trust dialog.
+	context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => setUp(context)));
 }
 
 /** @param {vscode.ExtensionContext} context */
