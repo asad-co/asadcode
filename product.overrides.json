@@ -1,0 +1,39 @@
+{
+  "nameShort": "AsadCode",
+  "nameLong": "AsadCode",
+  "applicationName": "asadcode",
+  "dataFolderName": ".asadcode",
+  "sharedDataFolderName": ".asadcode-shared",
+  "linuxDesktopName": "asadcode",
+  "linuxIconName": "asadcode",
+  "urlProtocol": "asadcode",
+  "serverApplicationName": "asadcode-server",
+  "serverDataFolderName": ".asadcode-server",
+  "tunnelApplicationName": "asadcode-tunnel",
+  "darwinBundleIdentifier": "com.asadcode",
+  "win32AppUserModelId": "AsadCode.AsadCode",
+  "win32DirName": "AsadCode",
+  "win32MutexName": "asadcode",
+  "win32NameVersion": "AsadCode",
+  "win32RegValueName": "AsadCode",
+  "win32ShellNameShort": "AsadCode",
+  "win32TunnelServiceMutex": "asadcode-tunnelservice",
+  "win32TunnelMutex": "asadcode-tunnel",
+  "trustedExtensionPublishers": [
+    "anthropic"
+  ],
+  "win32AppId": "{{16113C50-5DA6-4FF6-9CE6-C505B5A95D2D}",
+  "win32x64AppId": "{{786688E9-5007-41F6-948F-9E9BBFB4347D}",
+  "win32arm64AppId": "{{1143833B-08DA-4E9C-A44B-18ECC1AB7553}",
+  "win32UserAppId": "{{2919967A-C713-4536-90D4-9057691A6D1A}",
+  "win32x64UserAppId": "{{94511E6B-5E7A-45BD-844A-FF59AEC863A7}",
+  "win32arm64UserAppId": "{{74AEEA30-CF81-4ECE-8C0D-C234E469DF62}",
+  "win32ContextMenu": {
+    "x64": {
+      "clsid": "6880C2E8-3F95-4A3E-A92E-97563C173F9D"
+    },
+    "arm64": {
+      "clsid": "BB1FB9C8-C285-4CBC-AE16-F07C8759CB5D"
+    }
+  }
+}

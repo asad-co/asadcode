@@ -1,0 +1,43 @@
+{
+  "name": "asadcode-claude",
+  "displayName": "Claude for AsadCode",
+  "description": "Installs the official Claude Code extension on first launch and opens it in the right side bar.",
+  "version": "1.0.0",
+  "publisher": "asadcode",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/asad-co/asadcode.git"
+  },
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "extensionKind": [
+    "ui"
+  ],
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "asadcode.openClaude",
+        "title": "Open Claude in Right Side Bar",
+        "category": "AsadCode"
+      }
+    ],
+    "configurationDefaults": {
+      "claudeCode.preferredLocation": "sidebar"
+    }
+  }
+}
