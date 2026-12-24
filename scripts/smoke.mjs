@@ -1,6 +1,7 @@
 // Launches an unpacked AsadCode with a fresh profile and checks what it promises.
 // usage: node scripts/smoke.mjs <app folder> <installed|missing>
 //   installed: `claude` is on this machine, so AsadCode must run it and download nothing
+//              (in a folder that is only trusted once the window is open)
 //   missing:   it isn't, so AsadCode must install the Claude Code extension
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -15,6 +16,8 @@ const PORT = 9333;
 const out = path.resolve('smoke');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'asadcode-smoke-'));
 const extensions = path.join(profile, 'extensions');
+const project = path.join(profile, 'project');
+fs.mkdirSync(project);
 fs.mkdirSync(out, { recursive: true });
 
 const resources = path.join(appFolder, 'resources', 'app');
@@ -27,6 +30,7 @@ const app = spawn(path.join(appFolder, windows ? 'AsadCode.exe' : 'asadcode'), [
 	'--extensions-dir', extensions,
 	`--remote-debugging-port=${PORT}`,
 	'--new-window',
+	...(mode === 'installed' ? [project] : []),
 	// CI runners block Electron's sandbox and have no GPU.
 	...(windows ? [] : ['--no-sandbox', '--disable-gpu'])
 ], { stdio: 'ignore' });
@@ -60,21 +64,58 @@ async function until(what, seconds, check) {
 }
 
 const workbench = async () => (await targets()).find(t => t.type === 'page' && t.url.includes('workbench'));
+/** Clicks the visible element whose text matches exactly. */
+const click = text => until(`"${text}" could be clicked`, 30, async () => {
+	const target = await workbench();
+	const point = await evaluate(target, `(() => {
+		const element = [...document.querySelectorAll('a, .monaco-button')].find(e => e.innerText.trim() === '${text}' && e.offsetParent);
+		const box = element?.getBoundingClientRect();
+		return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	})()`);
+	if (point) {
+		for (const type of ['mousePressed', 'mouseReleased']) {
+			await call(target, 'Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+		}
+	}
+	return point;
+});
+
+/** Our panel's page, and the text it shows. */
+async function panel() {
+	for (const target of (await targets()).filter(t => t.url.includes('extensionId=asadcode.asadcode-claude'))) {
+		const text = await evaluate(target, `(() => {
+			const page = document.querySelector('iframe')?.contentDocument;
+			const message = page?.getElementById('message');
+			return message && !message.hidden ? message.textContent : page?.querySelector('.xterm-rows')?.innerText;
+		})()`);
+		if (text !== undefined) {
+			return { target, text };
+		}
+	}
+}
+
 const sideBarTitle = async () => evaluate(await workbench(), `document.querySelector('.part.auxiliarybar .title')?.innerText`);
 
 let failure;
 try {
 	await until('the window opened', 60, workbench);
 	if (mode === 'installed') {
-		const text = await until('claude started in the panel', 60, async () => {
-			for (const target of (await targets()).filter(t => t.url.includes('extensionId=asadcode.asadcode-claude'))) {
-				const screen = await evaluate(target, `document.querySelector('iframe')?.contentDocument.querySelector('.xterm-rows')?.innerText`);
-				if (/claude/i.test(screen ?? '')) {
-					return screen;
-				}
-			}
+		await until('the panel waited for trust', 60, async () => /trust this folder/.test((await panel()).text));
+		await click('Manage');
+		await click('Trust');
+		const { target, text } = await until('claude started in the panel', 60, async () => {
+			const shown = await panel();
+			return /enter to continue/i.test(shown.text) && shown;
 		});
 		console.log(text.replace(/\n{2,}/g, '\n'));
+		await evaluate(target, `document.querySelector('iframe').contentWindow.focus(); document.querySelector('iframe').contentDocument.querySelector('.xterm-helper-textarea').focus()`);
+		for (const type of ['rawKeyDown', 'char', 'keyUp']) {
+			await call(target, 'Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'char' ? { text: '\r' } : {}) });
+		}
+		await until('claude reacted to the Enter key', 20, async () => {
+			const now = (await panel()).text;
+			return now.trim() && !/text style/i.test(now);
+		});
 		await sleep(10_000);
 		assert(!downloaded(), 'it downloaded the Claude Code extension although claude is installed');
 		assert.match(await sideBarTitle(), /claude/i);

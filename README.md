@@ -4,7 +4,7 @@ A personal code editor built from the VS Code source, for Windows and Ubuntu.
 
 - **No updates.** There is no update server configured and `update.mode` is `none`. Extensions don't update on their own either.
 - **No Copilot.** The Copilot extension and agent code are removed, and the built-in chat is hidden.
-- **Claude on the right.** The official Claude Code extension opens in the right side bar.
+- **Claude on the right.** It runs the Claude Code you already have, in the right side bar.
 
 ## Install
 
@@ -20,7 +20,15 @@ sudo apt install ./asadcode_*_amd64.deb
 
 Both also come as a portable archive (`.zip`, `.tar.gz`). Start it from a terminal with `asadcode .`
 
-On first launch AsadCode downloads Claude Code from [Open VSX](https://open-vsx.org/extension/Anthropic/claude-code), so you need to be online. It isn't bundled because its license doesn't allow redistribution. Sign in from the panel. If you close it, run **AsadCode: Open Claude in Right Side Bar** from the command palette.
+### Claude
+
+At startup AsadCode uses the first of these it finds:
+
+1. The Claude Code extension, if you've installed it in AsadCode.
+2. The `claude` command on this machine. It runs in the right side bar and nothing is downloaded.
+3. If there is neither, it installs the extension from [Open VSX](https://open-vsx.org/extension/Anthropic/claude-code) (about 180 MB). It isn't bundled because its license doesn't allow redistribution.
+
+If you close the panel, run **AsadCode: Open Claude in Right Side Bar** from the command palette. If you prefer the extension's graphical panel to the command, install *Claude Code* from the Extensions view and restart.
 
 ## Good to know
 
@@ -44,7 +52,7 @@ Then raise `RELEASE_VERSION` in `versions.env`, push, and run the build:
 gh workflow run build.yml
 ```
 
-It compiles on GitHub's machines and publishes a release. `scripts/assemble.sh` shows how the pieces go together.
+It compiles on GitHub's machines, tests the installers on Windows and Ubuntu, and publishes a release. To try only a change to the Claude setup, `gh workflow run smoke.yml` tests it in the latest release in a few minutes. `scripts/assemble.sh` shows how the pieces go together.
 
 ## Credits
 
