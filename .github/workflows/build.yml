@@ -141,6 +141,8 @@ jobs:
       - name: Prepare assets
         working-directory: vscodium
         env:
+          # Anonymous GitHub API requests hit the rate limit.
+          GITHUB_TOKEN: ${{ github.token }}
           VSCODE_SYSROOT_PREFIX: ${{ steps.package.outputs.VSCODE_SYSROOT_PREFIX }}
         run: ./prepare_assets.sh
 
@@ -193,6 +195,8 @@ jobs:
 
       - name: Prepare assets
         working-directory: vscodium
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./prepare_assets.sh
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
