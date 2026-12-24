@@ -1,0 +1,95 @@
+name: Smoke test
+
+# Started by the build. Start it yourself to try changes to the Claude extension in a few
+# minutes: it puts your extension into the latest release instead of building the app.
+on:
+  workflow_call: {}
+  workflow_dispatch: {}
+
+permissions: {}
+
+env:
+  # github.workflow is the caller, so this is only true when started directly.
+  FROM_RELEASE: ${{ github.workflow == 'Smoke test' }}
+
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2022]
+        claude: [installed, missing]
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: env.FROM_RELEASE == 'false'
+        with:
+          name: assets-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path: assets
+
+      - name: Download the latest release
+        if: env.FROM_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern '${{ runner.os == 'Windows' && '*.exe' || '*.deb' }}' --dir assets
+
+      # Through the real installers, so they are tested too.
+      - name: Install AsadCode (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y xvfb "$(realpath assets/*.deb)"
+          asadcode --version
+          if grep -rl packages.microsoft.com /etc/apt/sources.list.d | grep -i vscode; then
+            echo 'The package added the VS Code apt repository' >&2; exit 1
+          fi
+          echo "APP=/usr/share/asadcode" >> "$GITHUB_ENV"
+
+      - name: Install AsadCode (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item assets/AsadCodeUserSetup-*.exe
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/NORESTART','/MERGETASKS=!runcode' -PassThru -Wait
+          if ($p.ExitCode) { throw "Installer exited with $($p.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\AsadCode"
+          if (!(Test-Path "$app\AsadCode.exe")) { throw "Not installed in $app" }
+          "APP=$app" >> $env:GITHUB_ENV
+
+      - name: Use this commit's Claude extension
+        if: env.FROM_RELEASE == 'true'
+        run: |
+          to="$APP/resources/app/extensions/asadcode-claude"
+          run=$([ "$RUNNER_OS" = Linux ] && echo sudo || true)
+          $run rm -rf "$to"
+          $run cp -R overlay/src/stable/extensions/asadcode-claude "$to"
+
+      - name: Install Claude Code
+        if: matrix.claude == 'installed'
+        run: npm install -g @anthropic-ai/claude-code && claude --version
+
+      - name: Launch and check
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1440x900x24' node scripts/smoke.mjs "$APP" ${{ matrix.claude }}
+          else
+            node scripts/smoke.mjs "$APP" ${{ matrix.claude }}
+          fi
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: smoke-${{ matrix.runner }}-${{ matrix.claude }}
+          path: smoke/
+          retention-days: 7

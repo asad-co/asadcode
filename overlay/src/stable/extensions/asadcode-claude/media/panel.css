@@ -1,0 +1,4 @@
+html, body, #terminal { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+body { padding: 0 0 0 8px; box-sizing: border-box; }
+#message { padding: 12px 12px 12px 4px; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); }
+[hidden] { display: none; }

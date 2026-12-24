@@ -2,58 +2,93 @@
 'use strict';
 
 const vscode = require('vscode');
+const { ClaudePanel, findClaude } = require('./panel');
 
-const CLAUDE_ID = 'Anthropic.claude-code';
-const CLAUDE_VIEW = 'claudeVSCodeSidebarSecondary';
-/** Set once Claude is set up, so uninstalling or closing it later is respected. */
+const EXTENSION_ID = 'Anthropic.claude-code';
+const EXTENSION_VIEW = 'claudeVSCodeSidebarSecondary';
+const PANEL_VIEW = 'asadcode.claude';
+/** Set once Claude has been shown, so closing or uninstalling it later is respected. */
 const SETUP_DONE = 'claudeSetupDone';
 
-/** @param {vscode.ExtensionContext} context */
-function activate(context) {
-	context.subscriptions.push(
-		vscode.commands.registerCommand('asadcode.openClaude', () => setUp(context))
-	);
+/**
+ * Shows Claude on the right, using what the machine already has:
+ * 1. the Claude Code extension, if it is installed;
+ * 2. otherwise the installed `claude` command, in this extension's own panel;
+ * 3. only if there is neither, it installs the extension.
+ * @param {vscode.ExtensionContext} context
+ */
+async function activate(context) {
+	const claude = vscode.extensions.getExtension(EXTENSION_ID) ? undefined : findClaude();
+	const open = claude ? await usePanel(context, claude) : () => useExtension();
+
+	context.subscriptions.push(vscode.commands.registerCommand('asadcode.openClaude', () => attempt(open)));
 
 	if (context.globalState.get(SETUP_DONE)) {
 		return;
 	}
-	if (vscode.workspace.isTrusted) {
-		return setUp(context);
+	const setUp = async () => {
+		if (await attempt(open)) {
+			await context.globalState.update(SETUP_DONE, true);
+		}
+	};
+	// The panel is safe to show in Restricted Mode: it waits for trust itself. The extension
+	// can't run there, and installing it raises a trust dialog.
+	if (claude || vscode.workspace.isTrusted) {
+		return setUp();
 	}
-	// Claude Code can't run in Restricted Mode, and installing it there raises a trust dialog.
-	context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => setUp(context)));
+	context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(setUp));
 }
 
-/** @param {vscode.ExtensionContext} context */
-async function setUp(context) {
+/** @param {vscode.ExtensionContext} context @param {string} claude */
+async function usePanel(context, claude) {
+	const panel = new ClaudePanel(context.extensionUri, claude);
+	context.subscriptions.push(
+		panel,
+		vscode.window.registerWebviewViewProvider(PANEL_VIEW, panel, { webviewOptions: { retainContextWhenHidden: true } }),
+		vscode.commands.registerCommand('asadcode.restartClaude', () => panel.start()),
+		vscode.workspace.onDidGrantWorkspaceTrust(() => panel.start())
+	);
+	await vscode.commands.executeCommand('setContext', 'asadcode.claudePanel', true);
+	return async () => {
+		await vscode.commands.executeCommand(`${PANEL_VIEW}.focus`);
+		panel.focus();
+	};
+}
+
+async function useExtension() {
+	if (!vscode.extensions.getExtension(EXTENSION_ID)) {
+		await vscode.window.withProgress(
+			{ location: vscode.ProgressLocation.Notification, title: 'Installing Claude Code (about 180 MB)…' },
+			async () => {
+				await vscode.commands.executeCommand('workbench.extensions.installExtension', EXTENSION_ID);
+				await waitForExtension();
+			}
+		);
+	}
+	await vscode.commands.executeCommand(`${EXTENSION_VIEW}.focus`);
+}
+
+/** @param {() => Promise<void>} open @returns {Promise<boolean>} */
+async function attempt(open) {
 	try {
-		if (!vscode.extensions.getExtension(CLAUDE_ID)) {
-			await vscode.window.withProgress(
-				{ location: vscode.ProgressLocation.Notification, title: 'Installing Claude Code…' },
-				async () => {
-					await vscode.commands.executeCommand('workbench.extensions.installExtension', CLAUDE_ID);
-					await waitForClaude();
-				}
-			);
-		}
-		await vscode.commands.executeCommand(`${CLAUDE_VIEW}.focus`);
-		await context.globalState.update(SETUP_DONE, true);
+		await open();
+		return true;
 	} catch (error) {
-		const retry = 'Retry';
 		const message = error instanceof Error ? error.message : String(error);
 		// Not awaited: activation must not hang on an unanswered notification.
-		vscode.window.showErrorMessage(`Could not set up Claude Code: ${message}`, retry).then(choice => {
-			if (choice === retry) {
-				return setUp(context);
+		vscode.window.showErrorMessage(`Could not open Claude: ${message}`, 'Retry').then(choice => {
+			if (choice) {
+				return vscode.commands.executeCommand('asadcode.openClaude');
 			}
 		});
+		return false;
 	}
 }
 
 /** The install command can return before the extension host knows about the extension. */
-async function waitForClaude() {
+async function waitForExtension() {
 	for (let i = 0; i < 60; i++) {
-		if (vscode.extensions.getExtension(CLAUDE_ID)) {
+		if (vscode.extensions.getExtension(EXTENSION_ID)) {
 			return;
 		}
 		await new Promise(resolve => setTimeout(resolve, 500));

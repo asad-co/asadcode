@@ -1,8 +1,8 @@
 {
   "name": "asadcode-claude",
   "displayName": "Claude for AsadCode",
-  "description": "Installs the official Claude Code extension on first launch and opens it in the right side bar.",
-  "version": "1.0.0",
+  "description": "Shows Claude Code in the right side bar, using the one already on this machine if there is one.",
+  "version": "1.1.0",
   "publisher": "asadcode",
   "license": "MIT",
   "repository": {
@@ -29,13 +29,49 @@
     "virtualWorkspaces": true
   },
   "contributes": {
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "asadcode-claude",
+          "title": "Claude",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "asadcode-claude": [
+        {
+          "type": "webview",
+          "id": "asadcode.claude",
+          "name": "Claude",
+          "icon": "media/icon.svg",
+          "when": "asadcode.claudePanel"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "asadcode.openClaude",
         "title": "Open Claude in Right Side Bar",
         "category": "AsadCode"
+      },
+      {
+        "command": "asadcode.restartClaude",
+        "title": "Restart Claude",
+        "category": "AsadCode",
+        "icon": "$(debug-restart)",
+        "enablement": "asadcode.claudePanel"
       }
     ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "asadcode.restartClaude",
+          "when": "view == asadcode.claude",
+          "group": "navigation"
+        }
+      ]
+    },
     "configurationDefaults": {
       "claudeCode.preferredLocation": "sidebar"
     }
