@@ -1,0 +1,55 @@
+name: Publish
+
+# Releases the installers of a build. The build calls it; start it yourself to retry, with the
+# number from the build's URL.
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      run_id:
+        type: string
+        description: Run ID of a Build whose smoke tests passed
+        required: true
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that the installers were tested
+        run: |
+          passed=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '[.jobs[] | select((.name | startswith("smoke /")) and .conclusion == "success")] | length')
+          [ "$passed" -eq 4 ] || { echo "Only $passed of 4 smoke tests passed" >&2; exit 1; }
+
+      - name: Publish
+        run: |
+          gh run download "$RUN_ID" --name assets-linux --dir assets
+          gh run download "$RUN_ID" --name assets-windows --dir assets
+          cd assets
+          rm -f ./*.sha1 ./*.sha256
+          version=$(basename asadcode_*_amd64.deb _amd64.deb)
+          version=${version#asadcode_}
+          sha256sum -- * > SHA256SUMS.txt
+          { cat ../.github/release-notes.md
+            echo
+            echo "Built from $(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .head_sha)."
+          } > ../notes.md
+          # No --target: GitHub refuses it when main's workflows changed since the build started.
+          gh release create "$version" --title "AsadCode $version" --notes-file ../notes.md -- *
