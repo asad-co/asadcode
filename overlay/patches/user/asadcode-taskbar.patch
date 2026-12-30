@@ -1,0 +1,15 @@
+diff --git a/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts b/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts
+index 7027a31..13be724 100644
+--- a/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts
++++ b/src/vs/platform/workspaces/electron-main/workspacesHistoryMainService.ts
+@@ -396,8 +396,8 @@ export class WorkspacesHistoryMainService extends Disposable implements IWorkspa
+ 			}
+ 		];
+ 
+-		// Agents Window (hidden when AI features are disabled)
+-		if (this.configurationService.getValue<boolean>(ChatAIDisabledSettingId) !== true) {
++		// Agents Window (only when AI features are turned on: their default is not known in this process)
++		if (this.configurationService.getValue<boolean>(ChatAIDisabledSettingId) === false) {
+ 			tasks.push({
+ 				type: 'task',
+ 				title: localize('agentsWindow', "Agents Window"),

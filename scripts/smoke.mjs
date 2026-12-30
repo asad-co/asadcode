@@ -23,6 +23,9 @@ fs.mkdirSync(out, { recursive: true });
 const resources = path.join(appFolder, 'resources', 'app');
 const product = JSON.parse(fs.readFileSync(path.join(resources, 'product.json'), 'utf8'));
 assert.equal(product.updateUrl, undefined, 'an update server is configured');
+for (const file of ['commit.js', 'tools/server.js', 'tools/mcp.json', 'tools/desktop.cs']) {
+	assert(fs.existsSync(path.join(resources, 'extensions', 'asadcode-claude', file)), `${file} was not packaged`);
+}
 assert(!fs.readdirSync(path.join(resources, 'extensions')).some(name => /copilot/i.test(name)), 'Copilot is bundled');
 
 const app = spawn(path.join(appFolder, windows ? 'AsadCode.exe' : 'asadcode'), [

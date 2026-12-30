@@ -2,7 +2,10 @@
 'use strict';
 
 const vscode = require('vscode');
-const { ClaudePanel, findClaude } = require('./panel');
+const { findClaude } = require('./claude');
+const { generateCommitMessage } = require('./commit');
+const { ClaudePanel } = require('./panel');
+const { startTools } = require('./tools/server');
 
 const EXTENSION_ID = 'Anthropic.claude-code';
 const EXTENSION_VIEW = 'claudeVSCodeSidebarSecondary';
@@ -18,6 +21,14 @@ const SETUP_DONE = 'claudeSetupDone';
  * @param {vscode.ExtensionContext} context
  */
 async function activate(context) {
+	context.subscriptions.push(vscode.commands.registerCommand('asadcode.generateCommitMessage', async (...args) => {
+		try {
+			await generateCommitMessage(...args);
+		} catch (error) {
+			vscode.window.showErrorMessage(`Could not write a commit message: ${error instanceof Error ? error.message : error}`);
+		}
+	}));
+
 	const claude = vscode.extensions.getExtension(EXTENSION_ID) ? undefined : findClaude();
 	const open = claude ? await usePanel(context, claude) : () => useExtension();
 
@@ -41,8 +52,10 @@ async function activate(context) {
 
 /** @param {vscode.ExtensionContext} context @param {string} claude */
 async function usePanel(context, claude) {
-	const panel = new ClaudePanel(context.extensionUri, claude);
+	const tools = await testingTools();
+	const panel = new ClaudePanel(context.extensionUri, claude, tools);
 	context.subscriptions.push(
+		...(tools ? [tools] : []),
 		panel,
 		vscode.window.registerWebviewViewProvider(PANEL_VIEW, panel, { webviewOptions: { retainContextWhenHidden: true } }),
 		vscode.commands.registerCommand('asadcode.restartClaude', () => panel.start()),
@@ -53,6 +66,18 @@ async function usePanel(context, claude) {
 		await vscode.commands.executeCommand(`${PANEL_VIEW}.focus`);
 		panel.focus();
 	};
+}
+
+/** Claude still works without them, so a failure here only costs the tools. */
+async function testingTools() {
+	if (!vscode.workspace.getConfiguration('asadcode').get('testingTools.enabled', true)) {
+		return;
+	}
+	try {
+		return await startTools();
+	} catch (error) {
+		console.error('AsadCode testing tools did not start', error);
+	}
 }
 
 async function useExtension() {

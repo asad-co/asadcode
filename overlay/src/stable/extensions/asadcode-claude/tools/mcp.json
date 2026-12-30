@@ -1,0 +1,11 @@
+{
+	"mcpServers": {
+		"asadcode": {
+			"type": "http",
+			"url": "${ASADCODE_TOOLS_URL}",
+			"headers": {
+				"Authorization": "Bearer ${ASADCODE_TOOLS_TOKEN}"
+			}
+		}
+	}
+}

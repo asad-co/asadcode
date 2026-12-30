@@ -2,42 +2,10 @@
 'use strict';
 
 const crypto = require('crypto');
-const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
-
-/** Finds a Claude Code that is already on this machine. @returns {string | undefined} */
-function findClaude() {
-	const windows = process.platform === 'win32';
-	const home = os.homedir();
-	const names = windows ? ['claude.exe', 'claude.cmd'] : ['claude'];
-	const folders = [
-		...(process.env.PATH ?? '').split(path.delimiter),
-		// An app started from the desktop may not get the shell's PATH.
-		path.join(home, '.local', 'bin'),
-		path.join(home, '.claude', 'local'),
-		...(windows
-			? [path.join(process.env.APPDATA ?? '', 'npm')]
-			: ['/usr/local/bin', '/opt/homebrew/bin', path.join(home, '.npm-global', 'bin')])
-	];
-	for (const folder of folders) {
-		if (!path.isAbsolute(folder)) {
-			continue;
-		}
-		for (const name of names) {
-			const file = path.join(folder, name);
-			try {
-				fs.accessSync(file, fs.constants.X_OK);
-				if (fs.statSync(file).isFile()) {
-					return file;
-				}
-			} catch {
-				// not here
-			}
-		}
-	}
-}
+const { environment, launcher } = require('./claude');
 
 /** The editor's own terminal backend, so nothing native has to be shipped twice. */
 function loadPty() {
@@ -52,25 +20,11 @@ function loadPty() {
 	throw new Error(errors.join('\n'));
 }
 
-function environment() {
-	/** @type {Record<string, string>} */
-	const env = {};
-	for (const [key, value] of Object.entries(process.env)) {
-		if (value !== undefined && !/^(ELECTRON_|VSCODE_|CLAUDECODE$|TERM_PROGRAM)/.test(key)) {
-			env[key] = value;
-		}
-	}
-	env.TERM = 'xterm-256color';
-	env.COLORTERM = 'truecolor';
-	// Claude Code otherwise adds its editor extension by itself.
-	env.CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL = '1';
-	return env;
-}
-
 /** Runs the installed Claude Code in a side bar view. @implements {vscode.WebviewViewProvider} */
 class ClaudePanel {
-	/** @param {vscode.Uri} extensionUri @param {string} claude */
-	constructor(extensionUri, claude) {
+	/** @param {vscode.Uri} extensionUri @param {string} claude @param {{ config: string, env: Record<string, string> }} [tools] */
+	constructor(extensionUri, claude, tools) {
+		this.tools = tools;
 		this.media = vscode.Uri.joinPath(extensionUri, 'media');
 		this.claude = claude;
 		this.size = { cols: 80, rows: 30 };
@@ -127,15 +81,12 @@ class ClaudePanel {
 		}
 		this.post({ type: 'reset' });
 		const folder = vscode.workspace.workspaceFolders?.find(f => f.uri.scheme === 'file');
-		// npm's Windows launcher is a batch file, which only cmd.exe can run.
-		const [file, args] = this.claude.toLowerCase().endsWith('.cmd')
-			? [process.env.ComSpec ?? 'cmd.exe', `/d /s /c ""${this.claude}""`]
-			: [this.claude, []];
+		const { file, commandLine } = launcher(this.claude, this.tools ? ['--mcp-config', this.tools.config] : []);
 		try {
-			const child = loadPty().spawn(file, args, {
+			const child = loadPty().spawn(file, commandLine, {
 				name: 'xterm-256color',
 				cwd: folder?.uri.fsPath ?? os.homedir(),
-				env: environment(),
+				env: { ...environment(), ...this.tools?.env },
 				...this.size
 			});
 			this.process = child;
@@ -201,4 +152,4 @@ class ClaudePanel {
 	}
 }
 
-module.exports = { ClaudePanel, findClaude };
+module.exports = { ClaudePanel };

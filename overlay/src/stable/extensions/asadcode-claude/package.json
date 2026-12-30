@@ -1,8 +1,8 @@
 {
   "name": "asadcode-claude",
   "displayName": "Claude for AsadCode",
-  "description": "Shows Claude Code in the right side bar, using the one already on this machine if there is one.",
-  "version": "1.1.0",
+  "description": "Shows Claude Code in the right side bar, writes commit messages with it, and gives it tools to test web and desktop apps.",
+  "version": "1.2.0",
   "publisher": "asadcode",
   "license": "MIT",
   "repository": {
@@ -61,6 +61,13 @@
         "category": "AsadCode",
         "icon": "$(debug-restart)",
         "enablement": "asadcode.claudePanel"
+      },
+      {
+        "command": "asadcode.generateCommitMessage",
+        "title": "Generate Commit Message",
+        "category": "AsadCode",
+        "icon": "$(sparkle)",
+        "enablement": "isWorkspaceTrusted && gitOpenRepositoryCount != 0"
       }
     ],
     "menus": {
@@ -70,10 +77,35 @@
           "when": "view == asadcode.claude",
           "group": "navigation"
         }
+      ],
+      "scm/inputBox": [
+        {
+          "command": "asadcode.generateCommitMessage",
+          "when": "scmProvider == git"
+        }
       ]
     },
     "configurationDefaults": {
       "claudeCode.preferredLocation": "sidebar"
+    },
+    "configuration": {
+      "title": "AsadCode",
+      "properties": {
+        "asadcode.commitMessage.model": {
+          "type": "string",
+          "default": "sonnet",
+          "description": "Claude model that writes commit messages, such as haiku, sonnet or opus."
+        },
+        "asadcode.testingTools.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Give the Claude in the side bar tools to test web apps in an AsadCode browser tab and, on Windows, desktop apps. Takes effect when the window reloads."
+        }
+      }
     }
-  }
+  },
+  "enabledApiProposals": [
+    "browser",
+    "contribSourceControlInputBoxMenu"
+  ]
 }
