@@ -351,8 +351,11 @@ class Page {
 		await sleep(400); // it is laid out by the window, not the page
 	}
 
-	/** @param {boolean} [full] */
+	/** @param {boolean} [full] @returns {Promise<any[]>} */
 	async screenshot(full) {
+		if (this.size?.width) {
+			return this.screenshotResized(full);
+		}
 		const { cssLayoutViewport: view, cssContentSize: content } = await this.send('Page.getLayoutMetrics');
 		const ratio = await this.evaluate('devicePixelRatio');
 		const clip = full
@@ -362,8 +365,55 @@ class Page {
 		if (this.size) {
 			await this.resize(this.size); // the capture undid it
 		}
-		return { type: 'image', data, mimeType: 'image/png' };
+		return [{ type: 'image', data, mimeType: 'image/png' }];
 	}
+
+	/**
+	 * Asking for a part of the page, or for more than the view, makes the browser forget the size. So this takes the
+	 * view as it is, shrunk to fit the tab, and for the whole page scrolls through it.
+	 * @param {boolean} [full]
+	 */
+	async screenshotResized(full) {
+		const page = await this.evaluate('({ width: innerWidth, height: innerHeight, x: scrollX, y: scrollY, total: document.documentElement.scrollHeight })');
+		const count = full ? Math.min(Math.ceil(page.total / page.height), 6) : 1;
+		const parts = [];
+		for (let i = 0; i < count; i++) {
+			if (full) {
+				await this.evaluate(`scrollTo({ left: 0, top: ${i * page.height}, behavior: 'instant' })`);
+				await sleep(250);
+				parts.push(`From y=${await this.evaluate('Math.round(scrollY)')}:`);
+			}
+			const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
+			const large = await this.evaluate(`(${enlarge})(${JSON.stringify(data)}, ${page.width}, ${page.height})`);
+			parts.push({ type: 'image', data: large, mimeType: 'image/png' });
+		}
+		if (full) {
+			await this.evaluate(`scrollTo({ left: ${page.x}, top: ${page.y}, behavior: 'instant' })`);
+			if (count * page.height < page.total) {
+				parts.push(`The page goes on to y=${page.total}.`);
+			}
+		}
+		parts.push('AsadCode shrinks a page that is larger than its tab, so small text may look soft. That is not a fault of the page.');
+		return parts;
+	}
+}
+
+/**
+ * Runs in the page: enlarges a picture to the size of the page, so its pixels match clicks.
+ * @param {string} data @param {number} width @param {number} height
+ */
+async function enlarge(data, width, height) {
+	const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(data), letter => letter.charCodeAt(0))], { type: 'image/png' }));
+	const canvas = new OffscreenCanvas(width, height);
+	const context = /** @type {OffscreenCanvasRenderingContext2D} */ (canvas.getContext('2d'));
+	context.imageSmoothingQuality = 'high';
+	context.drawImage(picture, 0, 0, width, height);
+	const bytes = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+	let text = '';
+	for (let i = 0; i < bytes.length; i += 32768) {
+		text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+	}
+	return btoa(text);
 }
 
 /** Turns an accessibility tree into indented lines. @param {any[]} nodes @param {string[]} lines */
@@ -520,7 +570,7 @@ class WebTools {
 			case 'browser_snapshot':
 				return this.report(page, await page.snapshot());
 			case 'browser_screenshot':
-				return [await page.screenshot(args.full_page)];
+				return page.screenshot(args.full_page);
 			case 'browser_click': {
 				const point = args.ref ? await page.locate(args.ref) : args;
 				if (typeof point.x !== 'number' || typeof point.y !== 'number') {

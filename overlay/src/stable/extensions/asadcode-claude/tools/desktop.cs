@@ -121,6 +121,8 @@ namespace AsadCode
         static string Close()
         {
             NeedApp();
+            foreach (var process in Process.GetProcesses().Where(p => allowed.Contains(p.Id)))
+                if (browsers.Contains(process.ProcessName + ".exe")) throw new Problem("This is the user's own browser, with all their tabs, so it stays open. To close one tab you opened, press Ctrl+W in it.");
             if (Flag("force"))
             {
                 foreach (var pid in Family()) { try { Process.GetProcessById(pid).Kill(); } catch (ArgumentException) { } catch (InvalidOperationException) { } }
