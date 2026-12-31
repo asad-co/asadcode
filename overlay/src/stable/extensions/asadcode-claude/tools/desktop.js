@@ -13,8 +13,8 @@ const TOOLS = [
 		path: ['string', 'Absolute path of the .exe, or a command on the PATH'], arguments: ['string', '?Command line arguments'],
 		folder: ['string', '?Folder to start it in'], seconds: ['number', '?How long to wait for a window. Default 30, up to 100']
 	}),
-	tool('app_attach', 'Test an app that is already running. The other app_ tools only work on apps that were launched or attached.', {
-		process: ['string', 'Process name, such as DrawingChecker'], title: ['string', '?Part of the window title, if several are running']
+	tool('app_attach', 'Test an app that is already running. The other app_ tools work on one app at a time: the last one launched or attached.', {
+		process: ['string', 'Process name, such as DrawingChecker. Use this for a browser too if the app opens one, for example to sign in'], title: ['string', '?Part of the window title, if several are running']
 	}),
 	tool('app_snapshot', 'The app\'s open windows as text: every visible element with its type, name, state and ref.', {
 		ref: ['string', '?Only show what is inside this element']

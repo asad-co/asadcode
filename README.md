@@ -40,8 +40,8 @@ Stage your changes and press the sparkle button in the message box. Anything you
 
 The Claude in the side bar gets these tools by itself. Just ask it, for example, "start the site and test the sign-up form".
 
-- **Web:** pages open in an AsadCode tab, so you can watch. Claude can click, type, upload files, take screenshots, change the page size and read console errors and failed requests.
-- **Windows desktop apps** (WPF, WinForms, Win32): Claude can start an app or attach to a running one, read its windows, press buttons, type and take screenshots. It can only touch apps it started or attached to.
+- **Web:** pages open in an AsadCode tab, so you can watch. Claude can click, type, upload files, take screenshots, change the page size and read console errors and failed requests. Files it downloads go to `asadcode-downloads` in the system's temp folder.
+- **Windows desktop apps** (WPF, WinForms, Win32): Claude can start an app or attach to a running one, read its windows, press buttons, type and take screenshots. It can only touch the app it last started or attached to. A browser that the app opens counts as a separate app.
 
 Claude asks before it uses a tool, unless you tell it not to. They need the `claude` command (case 2 above), not the extension. Turn them off with `asadcode.testingTools.enabled`.
 

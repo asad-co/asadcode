@@ -89,7 +89,7 @@ namespace AsadCode
             try { process = Process.Start(start); }
             catch (System.ComponentModel.Win32Exception e) { throw new Problem("Could not start it: " + e.Message); }
             if (process == null) throw new Problem("It handed over to an app that was already running. Use app_attach.");
-            allowed.Add(process.Id);
+            allowed = new HashSet<int> { process.Id };
             var end = DateTime.Now.AddSeconds(Math.Min(Number("seconds") ?? 30, 100));
             while (DateTime.Now < end)
             {
@@ -114,7 +114,7 @@ namespace AsadCode
             if (found.Count == 0) throw new Problem("No such app is running: " + name + (title == null ? "" : " with \"" + title + "\" in its title") + ".");
             var withWindow = found.Where(p => AllWindows().Any(w => PidOf(w) == p.Id)).ToList();
             if (withWindow.Count > 1) throw new Problem("Several are running. Give a title: " + string.Join(", ", AllWindows().Where(w => withWindow.Any(p => p.Id == PidOf(w))).Select(w => "\"" + TitleOf(w) + "\"")));
-            allowed.Add((withWindow.FirstOrDefault() ?? found[0]).Id);
+            allowed = new HashSet<int> { (withWindow.FirstOrDefault() ?? found[0]).Id };
             return "Attached.\n" + Snapshot();
         }
 
@@ -136,19 +136,24 @@ namespace AsadCode
 
         static void NeedApp() { if (allowed.Count == 0) throw new Problem("No app is being tested. Use app_launch or app_attach first."); }
 
-        /// <summary>The tested processes and everything they started.</summary>
+        /// <summary>A link in the tested app can start one of these. It is the user's own browser, so it must be attached by name.</summary>
+        static readonly HashSet<string> browsers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "brave.exe", "chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "vivaldi.exe", "arc.exe", "zen.exe", "chromium.exe", "iexplore.exe"
+        };
+
+        /// <summary>The tested process and everything it started.</summary>
         static HashSet<int> Family()
         {
             var family = new HashSet<int>(allowed);
             var started = new Dictionary<int, string>();
             var children = new List<Tuple<int, int, string>>();
-            using (var search = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, CreationDate FROM Win32_Process"))
+            using (var search = new ManagementObjectSearcher("SELECT ProcessId, ParentProcessId, CreationDate, Name FROM Win32_Process"))
                 foreach (ManagementObject row in search.Get())
                 {
                     var pid = Convert.ToInt32(row["ProcessId"]);
                     var date = Convert.ToString(row["CreationDate"]);
                     started[pid] = date;
-                    children.Add(Tuple.Create(pid, Convert.ToInt32(row["ParentProcessId"]), date));
+                    if (!browsers.Contains(Convert.ToString(row["Name"]))) children.Add(Tuple.Create(pid, Convert.ToInt32(row["ParentProcessId"]), date));
                 }
             bool grew;
             do

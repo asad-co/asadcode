@@ -2,6 +2,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const { tool } = require('./schema');
@@ -9,6 +10,7 @@ const { tool } = require('./schema');
 const window = /** @type {any} */ (vscode.window); // the browser API is a proposal, so it isn't in the types
 const REF = /** @type {[string, string]} */ (['string', 'Element ref from browser_snapshot, such as e12']);
 const MAX_LINES = 600;
+const DOWNLOADS = path.join(os.tmpdir(), 'asadcode-downloads');
 /** Roles that only add noise to a snapshot. Their children are still shown. */
 const PLAIN = new Set(['none', 'generic', 'InlineTextBox', 'LineBreak', 'presentation', 'LayoutTable', 'LayoutTableRow', 'LayoutTableCell']);
 /** @type {Record<string, [string, number, string?]>} key: code, Windows key code, text it types */
@@ -24,7 +26,7 @@ const TOOLS = [
 	tool('browser_open', 'Open a web page in the AsadCode test browser, or move the open one to a new address. Returns a snapshot.', { url: ['string', 'http or https address, such as http://localhost:3000'] }),
 	tool('browser_snapshot', 'The page as text: every visible element with its role, name, state and ref. Prefer this to a screenshot for finding things.', {}, true),
 	tool('browser_screenshot', 'Picture of the page as the user sees it. Its pixels match the x and y other tools take.', { full_page: ['boolean', '?Capture the whole page, not just the visible part'] }, true),
-	tool('browser_click', 'Click an element, or a point if you give x and y instead of a ref (for a canvas or a drawing).', {
+	tool('browser_click', 'Click an element, or a point if you give x and y instead of a ref (for a canvas or a drawing). A file this downloads is saved, and you get its path.', {
 		ref: [REF[0], `?${REF[1]}`], x: ['number', '?Pixels from the left of the screenshot'], y: ['number', '?Pixels from the top of the screenshot'],
 		button: [['left', 'right', 'middle'], '?Default left'], double: ['boolean', '?Double-click'],
 		dialog: [['accept', 'dismiss'], '?How to answer an alert or confirm box this opens. Default dismiss']
@@ -67,6 +69,11 @@ class Page {
 		/** @type {Map<string, { method: string, url: string }>} */
 		this.sent = new Map();
 		this.loads = 0;
+		/** Set by browser_resize. A mobile page takes touches instead of a mouse. @type {{ width: number, height: number, mobile: boolean } | undefined} */
+		this.size = undefined;
+		this.zoom = 1;
+		/** @type {Map<string, { name: string, state: string }>} */
+		this.downloads = new Map();
 		this.dialog = 'dismiss';
 		/** @type {string | undefined} */
 		this.wantsTab = undefined;
@@ -158,6 +165,16 @@ class Page {
 			case 'Page.loadEventFired':
 				this.loads++;
 				return;
+			case 'Page.downloadWillBegin':
+				this.downloads.set(params.guid, { name: params.suggestedFilename, state: 'inProgress' });
+				return;
+			case 'Page.downloadProgress': {
+				const download = this.downloads.get(params.guid);
+				if (download) {
+					download.state = params.state;
+				}
+				return;
+			}
 			case 'Page.windowOpen':
 				if (/^https?:/i.test(params.url)) {
 					this.wantsTab = params.url;
@@ -244,9 +261,35 @@ class Page {
 		return found;
 	}
 
-	/** @param {string} type @param {number} x @param {number} y @param {object} [more] */
+	/** @param {string} type @param {number} x @param {number} y @param {{ button?: string, buttons?: number, clickCount?: number }} [more] */
 	mouse(type, x, y, more) {
+		if (this.size?.mobile && more?.button === 'left') {
+			const touch = /** @type {Record<string, string>} */ ({ mousePressed: 'touchStart', mouseMoved: 'touchMove', mouseReleased: 'touchEnd' })[type];
+			// Unlike the mouse, touches are not corrected for the page's zoom, which follows the window's.
+			const { zoom } = this;
+			return this.send('Input.dispatchTouchEvent', { type: touch, touchPoints: touch === 'touchEnd' ? [] : [{ x: x / zoom, y: y / zoom }] });
+		}
 		return this.send('Input.dispatchMouseEvent', { type, x, y, ...more });
+	}
+
+	/**
+	 * Without this a download opens a save dialog, which Claude can't see. Only on while a tool acts, so the user's own downloads still ask.
+	 * @param {boolean} on
+	 */
+	catchDownloads(on) {
+		return this.send('Page.setDownloadBehavior', on ? { behavior: 'allow', downloadPath: DOWNLOADS } : { behavior: 'default' });
+	}
+
+	/** Waits for downloads that have begun and says where they are. */
+	async finishDownloads() {
+		for (let i = 0; i < 600 && [...this.downloads.values()].some(download => download.state === 'inProgress'); i++) {
+			await sleep(100);
+		}
+		const notes = [...this.downloads.values()].map(({ name, state }) => state === 'completed'
+			? `Downloaded "${name}" to ${DOWNLOADS}.`
+			: `The download of "${name}" ${state === 'canceled' ? 'was cancelled' : 'has not finished after a minute'}.`);
+		this.downloads.clear();
+		return notes;
 	}
 
 	/** @param {string} combination */
@@ -293,6 +336,21 @@ class Page {
 		return `${await this.evaluate('`${document.title}\\n${location.href}`')}\n\n${lines.slice(0, MAX_LINES).join('\n')}${total > MAX_LINES ? `\n(${total - MAX_LINES} more lines. Use browser_eval to look further.)` : ''}`;
 	}
 
+	/**
+	 * 0 by 0 means the size of the tab. AsadCode shrinks larger pages to fit and moves clicks to match, but keeps
+	 * moving them after a plain "clear", so the size is never cleared.
+	 * @param {{ width: number, height: number, mobile: boolean }} size
+	 */
+	async resize(size) {
+		if (!this.size) {
+			// A resized page always says 1.
+			this.zoom = (await this.send('Page.getLayoutMetrics')).cssVisualViewport.zoom || 1;
+		}
+		this.size = size;
+		await this.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 0 });
+		await sleep(400); // it is laid out by the window, not the page
+	}
+
 	/** @param {boolean} [full] */
 	async screenshot(full) {
 		const { cssLayoutViewport: view, cssContentSize: content } = await this.send('Page.getLayoutMetrics');
@@ -301,6 +359,9 @@ class Page {
 			? { x: 0, y: 0, width: content.width, height: Math.min(content.height, 8000) }
 			: { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight };
 		const { data } = await this.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!full, clip: { ...clip, scale: 1 / ratio } });
+		if (this.size) {
+			await this.resize(this.size); // the capture undid it
+		}
 		return { type: 'image', data, mimeType: 'image/png' };
 	}
 }
@@ -364,7 +425,16 @@ class WebTools {
 			throw new Error('No page is open. Use browser_open first.');
 		}
 		await page.connect();
-		return this.act(page, name, args);
+		const acts = !this.tools.find(tool => tool.name === name)?.annotations.readOnlyHint && name !== 'browser_close_tab';
+		if (!acts) {
+			return this.act(page, name, args);
+		}
+		await page.catchDownloads(true);
+		try {
+			return await this.act(page, name, args);
+		} finally {
+			await page.catchDownloads(false).catch(() => { }); // the page may have closed itself
+		}
 	}
 
 	async newTab() {
@@ -426,6 +496,7 @@ class WebTools {
 		/** @param {string} text */
 		const done = async text => {
 			await page.settle();
+			page.dialogs.push(...await page.finishDownloads());
 			const url = page.wantsTab;
 			if (!url) {
 				return this.report(page, text);
@@ -573,11 +644,7 @@ class WebTools {
 				return (typeof value === 'string' ? value : JSON.stringify(value, null, 1) ?? 'undefined').slice(0, 30_000);
 			}
 			case 'browser_resize':
-				if (args.width && args.height) {
-					await page.send('Emulation.setDeviceMetricsOverride', { width: args.width, height: args.height, deviceScaleFactor: 0, mobile: !!args.mobile });
-				} else {
-					await page.send('Emulation.clearDeviceMetricsOverride');
-				}
+				await page.resize(args.width && args.height ? { width: args.width, height: args.height, mobile: !!args.mobile } : { width: 0, height: 0, mobile: false });
 				return done('Resized.');
 		}
 	}
